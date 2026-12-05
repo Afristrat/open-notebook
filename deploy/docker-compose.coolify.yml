@@ -15,6 +15,9 @@
 services:
   surrealdb:
     image: surrealdb/surrealdb:v2
+    # Vector search (4096 dimensions) and embedding jobs share this database.
+    cpus: 4.0
+    mem_limit: 4g
     command: start --log info --user root --pass root rocksdb:/mydata/mydatabase.db
     user: root
     volumes:
