@@ -129,6 +129,13 @@ class TestSpeakerProfileResolve:
 
     @pytest.mark.asyncio
     async def test_resolve_by_record_id_queries_by_id(self):
+        """Regression test for #1489: resolve() must use a WHERE-filtered
+        query (`SELECT * FROM speaker_profile WHERE id = $id`), not the
+        direct record-pointer form (`SELECT * FROM $id`). The latter was
+        observed to reliably return empty for every speaker profile in a
+        real deployment (AsyncSurreal over the websocket RPC protocol,
+        surrealdb 2.7.0), even though the same record ID resolves fine via
+        a WHERE query and via a direct SurrealQL session."""
         with patch(
             "open_notebook.podcasts.models.repo_query", new_callable=AsyncMock
         ) as mock_query:
@@ -152,7 +159,8 @@ class TestSpeakerProfileResolve:
         assert profile.name == "Tech Experts"
         assert mock_query.await_args is not None
         query, params = mock_query.await_args.args
-        assert "FROM $id" in query
+        assert "FROM speaker_profile WHERE id = $id" in query
+        assert "FROM $id" not in query
         assert str(params["id"]) == "speaker_profile:abc"
 
     @pytest.mark.asyncio
@@ -406,10 +414,10 @@ class TestOrphanedProfileDoesNotPoisonConfig:
 class TestUnconfiguredSpeakerProfileDoesNotPoisonConfig:
     """A speaker profile without a voice model (the seeded ones ship that way)
     must not fail podcast-creator's validation of the whole speakers config
-    when generating with a different, complete profile (#1450)."""
+    when generating with a different, complete profile (#1450). Higgs supplies its TTS configuration independently of any legacy default."""
 
     @pytest.mark.asyncio
-    async def test_unconfigured_profile_dropped_selected_kept(self, tmp_path):
+    async def test_unconfigured_profile_uses_higgs_selected_kept(self, tmp_path):
         episode_profile = EpisodeProfile(
             id="episode_profile:ep1",
             name="Test Episode Profile",
@@ -514,10 +522,219 @@ class TestUnconfiguredSpeakerProfileDoesNotPoisonConfig:
 
         assert result.success is True
         speakers_config = configure_calls["speakers_config"]["profiles"]
-        assert "business_panel" not in speakers_config
+        assert "business_panel" in speakers_config
         assert speakers_config["Tech Experts"]["tts_provider"] == "openai"
 
         # The whole config passes podcast-creator's own validation.
         from podcast_creator.speakers import SpeakerConfig
 
         SpeakerConfig(profiles=speakers_config)
+
+
+class TestEpisodeCreatedBeforeValidation:
+    """The worker saves the episode before validating models, so a failure
+    shows as a failed episode instead of nothing in the list (#1400)."""
+
+    @pytest.mark.asyncio
+    async def test_missing_model_still_leaves_an_episode(self):
+        episode_profile = EpisodeProfile(
+            name="Test Episode Profile",
+            speaker_config="speaker_profile:s",
+            default_briefing="brief",
+        )
+        speaker_profile = SpeakerProfile(
+            name="Speakers",
+            speakers=[
+                {"name": "Host", "voice_id": "v", "backstory": "", "personality": ""}
+            ],
+        )
+        save = AsyncMock()
+
+        with (
+            patch.object(
+                EpisodeProfile,
+                "get_by_name",
+                new=AsyncMock(return_value=episode_profile),
+            ),
+            patch.object(
+                SpeakerProfile, "resolve", new=AsyncMock(return_value=speaker_profile)
+            ),
+            patch("open_notebook.podcasts.models.PodcastEpisode.save", new=save),
+        ):
+            with pytest.raises(ValueError, match="no outline model configured"):
+                await generate_podcast_command(make_input())
+
+        save.assert_awaited_once()
+
+
+SPEAKER = {"name": "Alex", "voice_id": "v1", "backstory": "b", "personality": "p"}
+
+
+async def run_generation(tmp_path, speaker_profile, speaker_rows):
+    """Run generate_podcast_command with every external call mocked.
+
+    Returns the command result, the configs handed to podcast-creator and the
+    _resolve_model_config mock (to check which model IDs were resolved).
+    """
+
+    episode_profile = EpisodeProfile(
+        id="episode_profile:ep1",
+        name="Test Episode Profile",
+        speaker_config=str(speaker_profile.id),
+        outline_llm="model:llm",
+        transcript_llm="model:llm",
+        default_briefing="brief",
+        num_segments=3,
+    )
+    episode_rows = [
+        {
+            "id": "episode_profile:ep1",
+            "name": "Test Episode Profile",
+            "speaker_config": str(speaker_profile.id),
+            "default_briefing": "brief",
+            "num_segments": 3,
+        }
+    ]
+
+    async def fake_repo_query(query, *args, **kwargs):
+        if "episode_profile" in query:
+            return episode_rows
+        return speaker_rows
+
+    configure_calls = {}
+
+    def fake_configure(key, value):
+        configure_calls[key] = value
+
+    resolve = AsyncMock(return_value=("openai", "model-name", {}))
+
+    with (
+        patch(
+            "open_notebook.podcasts.higgs.resolve_higgs",
+            new=AsyncMock(return_value=("model:higgs", "openai", "higgs", {})),
+        ),
+        patch.object(
+            EpisodeProfile, "get_by_name", new=AsyncMock(return_value=episode_profile)
+        ),
+        patch.object(
+            SpeakerProfile, "resolve", new=AsyncMock(return_value=speaker_profile)
+        ),
+        patch("open_notebook.podcasts.models._resolve_model_config", new=resolve),
+        patch("commands.podcast_commands._resolve_model_config", new=resolve),
+        patch("commands.podcast_commands.repo_query", new=fake_repo_query),
+        patch("commands.podcast_commands.configure", new=fake_configure),
+        patch(
+            "commands.podcast_commands.create_podcast",
+            new=AsyncMock(
+                return_value={
+                    "final_output_file_path": str(
+                        tmp_path / "episodes" / "ep-dir" / "out.mp3"
+                    ),
+                    "transcript": {},
+                    "outline": {},
+                }
+            ),
+        ),
+        patch("open_notebook.podcasts.audio_paths.PODCASTS_FOLDER", str(tmp_path)),
+        patch(
+            "commands.podcast_commands.build_episode_output_dir",
+            new=lambda *args: ("ep-dir", tmp_path / "ep-dir"),
+        ),
+        patch("open_notebook.podcasts.models.PodcastEpisode.save", new=AsyncMock()),
+    ):
+        result = await generate_podcast_command(make_input())
+
+    return result, configure_calls, resolve
+
+
+class TestCanonicalHiggsModel:
+    """Every profile uses Higgs, independently of legacy model settings."""
+
+    @pytest.mark.asyncio
+    async def test_selected_profile_without_voice_model_uses_higgs(self, tmp_path):
+        speaker_profile = SpeakerProfile(
+            id="speaker_profile:sp1",
+            name="solo_expert",
+            voice_model=None,
+            speakers=[SPEAKER],
+        )
+
+        speaker_rows = [
+            {
+                "id": "speaker_profile:sp1",
+                "name": "solo_expert",
+                "voice_model": None,
+                "speakers": [dict(SPEAKER)],
+            }
+        ]
+
+        result, configure_calls, resolve = await run_generation(
+            tmp_path, speaker_profile, speaker_rows
+        )
+
+        assert result.success is True
+        assert all(
+            call.args[0] not in {"model:tts", "model:default_tts"}
+            for call in resolve.await_args_list
+        )
+        speakers_config = configure_calls["speakers_config"]["profiles"]
+        assert speakers_config["solo_expert"]["tts_provider"] == "openai"
+
+        from podcast_creator.speakers import SpeakerConfig
+
+        SpeakerConfig(profiles=speakers_config)
+
+    @pytest.mark.asyncio
+    async def test_unrelated_profile_without_voice_model_kept_with_higgs(
+        self, tmp_path
+    ):
+        speaker_profile = SpeakerProfile(
+            id="speaker_profile:sp1",
+            name="Tech Experts",
+            voice_model="model:tts",
+            speakers=[SPEAKER],
+        )
+
+        speaker_rows = [
+            {
+                "id": "speaker_profile:sp1",
+                "name": "Tech Experts",
+                "voice_model": "model:tts",
+                "speakers": [dict(SPEAKER)],
+            },
+            {
+                "id": "speaker_profile:sp2",
+                "name": "business_panel",
+                "voice_model": None,
+                "speakers": [dict(SPEAKER)],
+            },
+        ]
+
+        result, configure_calls, resolve = await run_generation(
+            tmp_path, speaker_profile, speaker_rows
+        )
+
+        assert result.success is True
+        speakers_config = configure_calls["speakers_config"]["profiles"]
+        # Kept and voiced by Higgs instead of being dropped
+        assert speakers_config["business_panel"]["tts_provider"] == "openai"
+        # Legacy profile models must not bypass Higgs
+        assert all(
+            call.args[0] not in {"model:tts", "model:default_tts"}
+            for call in resolve.await_args_list
+        )
+        assert all(
+            profile["tts_model"] == "higgs" for profile in speakers_config.values()
+        )
+
+    @pytest.mark.asyncio
+    async def test_missing_higgs_configuration_is_a_clear_error(self):
+        from open_notebook.exceptions import ConfigurationError
+
+        profile = SpeakerProfile(name="solo_expert", speakers=[SPEAKER])
+        with patch(
+            "open_notebook.podcasts.higgs.resolve_higgs",
+            new=AsyncMock(side_effect=ConfigurationError("Higgs non configurÃƒÆ’Ã‚Â©")),
+        ):
+            with pytest.raises(ConfigurationError, match="Higgs"):
+                await profile.resolve_tts_config()

@@ -65,7 +65,7 @@ def explain_generation_failure(error_msg: str) -> Optional[str]:
     if "Voice name" in error_msg and "not supported" in error_msg:
         return (
             "The speaker profile's voice_id is not valid for its TTS model. "
-            "Check the voices in Settings -> Speaker Profiles against the ones "
+            "Check the speaker profile voices in Podcasts -> Profiles against the ones "
             "your voice model provides (the profiles seeded on install use "
             "OpenAI voice names)."
         )
@@ -173,6 +173,51 @@ async def generate_podcast_command(
             episode_profile = EpisodeProfile(**original_episode.episode_profile)
             speaker_profile = SpeakerProfile(**original_episode.speaker_profile)
 
+        # 6. Generate briefing
+        briefing = episode_profile.default_briefing
+        if input_data.briefing_suffix:
+            briefing += f"\n\nAdditional instructions: {input_data.briefing_suffix}"
+
+        # 7. Create output directory using UUID for filesystem-safe paths.
+        # Done BEFORE persisting the episode so output_dir can be stored on the
+        # record: progress tracking reads the artifacts in this directory while
+        # the job is still running (outline.json -> transcript.json -> clips/).
+        command_ref = (
+            ensure_record_id(input_data.execution_context.command_id)
+            if input_data.execution_context
+            else None
+        )
+        if input_data.resume_episode_id:
+            # Reprise : on rattache l'épisode existant au nouveau job.
+            episode = await PodcastEpisode.get(input_data.resume_episode_id)
+            if not episode.output_dir:
+                raise ValueError("Épisode non reprenable : dossier de sortie inconnu")
+            output_dir = Path(episode.output_dir)
+            episode_dir_name = output_dir.name
+            episode.command = command_ref
+            await episode.save()
+            logger.info(f"Resuming episode {episode.id} in {output_dir}")
+        else:
+            episode_dir_name, output_dir = build_episode_output_dir()
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            logger.info(f"Created output directory: {output_dir}")
+
+            # Create the record for the episode and associate with the ongoing command
+            episode = PodcastEpisode(
+                name=input_data.episode_name,
+                episode_profile=full_model_dump(episode_profile.model_dump()),
+                speaker_profile=full_model_dump(speaker_profile.model_dump()),
+                command=command_ref,
+                briefing=briefing,
+                content=input_data.content,
+                audio_file=None,
+                transcript=None,
+                outline=None,
+                output_dir=str(output_dir),
+            )
+            await episode.save()
+
         # 2. Validate that model registry fields are populated
         if not episode_profile.outline_llm:
             raise ValueError(
@@ -183,11 +228,6 @@ async def generate_podcast_command(
             raise ValueError(
                 f"Episode profile '{episode_profile.name}' has no transcript model configured. "
                 "Please update the profile to select a transcript model."
-            )
-        if not speaker_profile.voice_model:
-            raise ValueError(
-                f"Speaker profile '{speaker_profile.name}' has no voice model configured. "
-                "Please update the profile to select a voice model."
             )
 
         # 3. Resolve model configs with credentials
@@ -295,9 +335,6 @@ async def generate_podcast_command(
         # Every profile and per-speaker override uses the configured Higgs route.
         for sp_name in list(speaker_profiles_dict):
             sp_dict = speaker_profiles_dict[sp_name]
-            if not sp_dict.get("voice_model") and sp_name != speaker_profile.name:
-                del speaker_profiles_dict[sp_name]
-                continue
             sp_dict.update(
                 tts_provider=tts_provider,
                 tts_model=tts_model_name,
@@ -309,51 +346,6 @@ async def generate_podcast_command(
                     tts_model=tts_model_name,
                     tts_config=tts_config,
                 )
-
-        # 6. Generate briefing
-        briefing = episode_profile.default_briefing
-        if input_data.briefing_suffix:
-            briefing += f"\n\nAdditional instructions: {input_data.briefing_suffix}"
-
-        # 7. Create output directory using UUID for filesystem-safe paths.
-        # Done BEFORE persisting the episode so output_dir can be stored on the
-        # record: progress tracking reads the artifacts in this directory while
-        # the job is still running (outline.json -> transcript.json -> clips/).
-        command_ref = (
-            ensure_record_id(input_data.execution_context.command_id)
-            if input_data.execution_context
-            else None
-        )
-        if input_data.resume_episode_id:
-            # Reprise : on rattache l'épisode existant au nouveau job.
-            episode = await PodcastEpisode.get(input_data.resume_episode_id)
-            if not episode.output_dir:
-                raise ValueError("Épisode non reprenable : dossier de sortie inconnu")
-            output_dir = Path(episode.output_dir)
-            episode_dir_name = output_dir.name
-            episode.command = command_ref
-            await episode.save()
-            logger.info(f"Resuming episode {episode.id} in {output_dir}")
-        else:
-            episode_dir_name, output_dir = build_episode_output_dir()
-            output_dir.mkdir(parents=True, exist_ok=True)
-
-            logger.info(f"Created output directory: {output_dir}")
-
-            # Create the record for the episode and associate with the ongoing command
-            episode = PodcastEpisode(
-                name=input_data.episode_name,
-                episode_profile=full_model_dump(episode_profile.model_dump()),
-                speaker_profile=full_model_dump(speaker_profile.model_dump()),
-                command=command_ref,
-                briefing=briefing,
-                content=input_data.content,
-                audio_file=None,
-                transcript=None,
-                outline=None,
-                output_dir=str(output_dir),
-            )
-            await episode.save()
 
         # SECURITY NOTE for future work: podcast_creator also supports
         # configure("templates", {...}), which compiles the given string

@@ -21,7 +21,7 @@ async def list_languages():
     return [
         LanguageResponse(
             code=row["locale"],
-            name=row["label"],
+            name=row.get("label") or row["locale"],
             default_voice=row["default_voice"],
             accent_validation=row.get("accent_validation", "pending"),
         )

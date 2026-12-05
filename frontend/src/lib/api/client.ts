@@ -63,7 +63,7 @@ apiClient.interceptors.response.use(
       // Clear auth and redirect to login
       if (typeof window !== 'undefined') {
         localStorage.removeItem('auth-storage')
-        window.location.href = '/login'
+        window.location.replace(new URL('/login', window.location.origin).href)
       }
     }
     return Promise.reject(error)
