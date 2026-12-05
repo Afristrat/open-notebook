@@ -630,6 +630,7 @@ export const ruRU = {
     usedByCount_other: "Используется в {{count}} эпизодах",
     usedByCount: "Используется в {{count}} эпизодах",
     unused: "Не используется",
+    regionalVoiceHint: "Введите auto для регионального голоса выбранного языка или идентификатор голоса, чтобы сохранить его собственный акцент.",
     voiceId: "ID голоса",
     backstory: "Биография",
     personality: "Личность",

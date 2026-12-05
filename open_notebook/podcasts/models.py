@@ -104,6 +104,13 @@ class EpisodeProfile(ObjectModel):
         default=False, description="Whether the show is marked explicit"
     )
 
+    @field_validator("language")
+    @classmethod
+    def validate_audio_language(cls, value):
+        from open_notebook.podcasts.higgs import normalize_language
+
+        return normalize_language(value)
+
     @field_validator("num_segments")
     @classmethod
     def validate_segments(cls, v):
@@ -207,7 +214,10 @@ class SpeakerProfile(ObjectModel):
                 f"Speaker profile '{self.name}' has no voice model configured. "
                 "Please update the profile to select a voice model."
             )
-        return await _resolve_model_config(self.voice_model)
+        from open_notebook.podcasts.higgs import resolve_higgs
+
+        _, provider, model, config = await resolve_higgs()
+        return provider, model, config
 
     @classmethod
     async def get_by_name(cls, name: str) -> Optional["SpeakerProfile"]:

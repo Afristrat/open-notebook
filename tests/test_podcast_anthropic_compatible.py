@@ -66,6 +66,7 @@ async def test_compatible_podcast_model_reaches_its_endpoint(
         "api_key": api_key,
         "base_url": base_url + "/v1",
         "max_tokens": 2048,
+        "top_p": None,
     }
     assert model.provider == "anthropic_compatible"
 

@@ -99,5 +99,6 @@ async def test_the_stub_query_selects_the_field_it_sorts_on():
         "api.podcast_service.repo_query", new=AsyncMock(return_value=[])
     ) as query:
         await PodcastService.list_episode_stubs()
+    assert query.await_args is not None
     sql = query.await_args.args[0]
     assert "ORDER BY created" in sql and "created" in sql.split("FROM")[0]

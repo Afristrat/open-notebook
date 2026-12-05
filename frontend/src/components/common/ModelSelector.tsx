@@ -32,7 +32,7 @@ export function ModelSelector({
   const selectId = id || derivedId
 
   // Filter models by type
-  const filteredModels = models?.filter(model => model.type === modelType) || []
+  const filteredModels = models?.filter(model => model.type === modelType && (modelType !== 'text_to_speech' || model.name === 'higgs')) || []
   return (
     <div className="space-y-2">
       {label && <Label htmlFor={selectId}>{label}</Label>}

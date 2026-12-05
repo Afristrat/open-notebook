@@ -28,13 +28,12 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from esperanto import AIFactory
 from langchain_core.runnables import RunnableConfig
 from loguru import logger
 from podcast_creator.core import Dialogue
-from podcast_creator.nodes import combine_audio_node, generate_single_audio_clip
+from podcast_creator.nodes import combine_audio_node
 
-from open_notebook.podcasts import arabic_name
+from open_notebook.podcasts import arabic_name, higgs
 from open_notebook.podcasts.tts_text import has_lexicon_term, tts_text_variants
 from open_notebook.podcasts.voice_treatments import (
     alters_clip,
@@ -76,39 +75,32 @@ def _lexicon_marker(output_dir: Any, index: int) -> Path:
 
 
 async def _generate_clip_with_language(info: Dict[str, Any], language: str) -> Path:
-    """Même appel que `generate_single_audio_clip` de la librairie, plus `language` dans la requête.
-
-    La librairie ne transmet jamais `language` (son `tts_config` va au constructeur, pas à
-    `agenerate_speech`) ; or la version validée de Rim et de Younes l'exige (voir `voice_treatments`).
-    """
+    """Génère un clip avec sa langue régionale explicite via le transport Higgs commun."""
     clip_path = _clip_path(info["output_dir"], info["index"])
     clip_path.parent.mkdir(exist_ok=True, parents=True)
     await _speak(info, info["dialogue"].dialogue, clip_path, language)
     return clip_path
 
 
-async def _speak(info: Dict[str, Any], text: str, output_file: Path, language: Optional[str]) -> None:
-    """Un appel au moteur de voix, avec ou sans `language`, vers le fichier demandé."""
-    tts_config = dict(info.get("tts_config") or {})
-    api_key = tts_config.pop("api_key", None)
-    base_url = tts_config.pop("base_url", None)
-    model = AIFactory.create_text_to_speech(
-        info["tts_provider"],
-        info["tts_model"],
-        api_key=api_key,
-        base_url=base_url,
-        **tts_config,
-    )
-    extra = {"language": language} if language else {}
-    await model.agenerate_speech(
-        text=text,
-        voice=info["voices"][info["dialogue"].speaker],
-        output_file=output_file,
-        **extra,
+async def _speak(
+    info: Dict[str, Any], text: str, output_file: Path, language: Optional[str]
+) -> None:
+    """Appelle Higgs avec la langue de l’épisode et son choix explicite ou automatique de voix."""
+    await higgs.speak(
+        text, info["voices"][info["dialogue"].speaker], language, output_file
     )
 
 
-async def _assemble_clip_with_arabic_name(info: Dict[str, Any], language: Optional[str]) -> Path:
+async def generate_single_audio_clip(info: Dict[str, Any]) -> Path:
+    """All normal and fallback clips use the same Higgs transport."""
+    return await _generate_clip_with_language(
+        info, higgs.normalize_language(info.get("language"))
+    )
+
+
+async def _assemble_clip_with_arabic_name(
+    info: Dict[str, Any], language: Optional[str]
+) -> Path:
     """Réplique contenant « Hanaa » : parties françaises dans la voix, prénom en arabe (voir `arabic_name`)."""
     clip_path = _clip_path(info["output_dir"], info["index"])
     clip_path.parent.mkdir(exist_ok=True, parents=True)
@@ -117,7 +109,9 @@ async def _assemble_clip_with_arabic_name(info: Dict[str, Any], language: Option
     work.mkdir(parents=True, exist_ok=True)
     parts: List[Path] = []
     try:
-        for number, (is_name, piece) in enumerate(arabic_name.split_around_name(info["dialogue"].dialogue)):
+        for number, (is_name, piece) in enumerate(
+            arabic_name.split_around_name(info["dialogue"].dialogue)
+        ):
             step = "prénom arabe" if is_name else f"fragment « {piece.strip()[:50]} »"
             try:
                 if is_name:
@@ -127,7 +121,9 @@ async def _assemble_clip_with_arabic_name(info: Dict[str, Any], language: Option
                     part = work / f"{number}.mp3"
                     await _speak_fragment(info, piece, part, language)
             except Exception as exc:  # noqa: BLE001 - on ajoute l'étape fautive au message
-                raise RuntimeError(f"étape {number + 1}, {step} : {str(exc)[:160]}") from exc
+                raise RuntimeError(
+                    f"étape {number + 1}, {step} : {str(exc)[:160]}"
+                ) from exc
             parts.append(part)
         await arabic_name.assemble(parts, clip_path)
     finally:
@@ -135,7 +131,9 @@ async def _assemble_clip_with_arabic_name(info: Dict[str, Any], language: Option
     return clip_path
 
 
-async def _speak_fragment(info: Dict[str, Any], piece: str, part: Path, language: Optional[str]) -> None:
+async def _speak_fragment(
+    info: Dict[str, Any], piece: str, part: Path, language: Optional[str]
+) -> None:
     """Une partie française d'une réplique à prénom arabe : plusieurs écritures, le moteur refusant (HTTP 500)
     certains fragments courts ou débutant par de la ponctuation."""
     last_error: Optional[BaseException] = None
@@ -145,7 +143,9 @@ async def _speak_fragment(info: Dict[str, Any], piece: str, part: Path, language
             return
         except Exception as exc:  # noqa: BLE001 - on tente l'écriture suivante
             last_error = exc
-            logger.info(f"[audio] fragment « {text[:40]} » refusé ({str(exc)[:80]}), autre écriture")
+            logger.info(
+                f"[audio] fragment « {text[:40]} » refusé ({str(exc)[:80]}), autre écriture"
+            )
     raise last_error or RuntimeError("fragment sans lettre")
 
 
@@ -153,7 +153,9 @@ async def _speak_fragment(info: Dict[str, Any], piece: str, part: Path, language
 ARABIC_NAME_ATTEMPTS = 3
 
 
-async def _generate_clip_with_arabic_name(info: Dict[str, Any], language: Optional[str]) -> Path:
+async def _generate_clip_with_arabic_name(
+    info: Dict[str, Any], language: Optional[str]
+) -> Path:
     """Prénom arabe, réessayé ; si le point d'entrée arabe du moteur reste en panne, la réplique est dite en
     français (« Hanaa » lu à la française) : un prénom approximatif vaut mieux qu'un épisode perdu."""
     where = f"clip {info['index']:04d} ({info['dialogue'].speaker})"
@@ -161,10 +163,14 @@ async def _generate_clip_with_arabic_name(info: Dict[str, Any], language: Option
         try:
             return await _assemble_clip_with_arabic_name(info, language)
         except Exception as exc:  # noqa: BLE001 - réessayé puis repli assumé, journalisé
-            logger.warning(f"[audio] {where} : prénom arabe, essai {attempt}/{ARABIC_NAME_ATTEMPTS} en échec ({exc})")
+            logger.warning(
+                f"[audio] {where} : prénom arabe, essai {attempt}/{ARABIC_NAME_ATTEMPTS} en échec ({exc})"
+            )
             if attempt < ARABIC_NAME_ATTEMPTS:
                 await asyncio.sleep(2 * attempt)
-    logger.warning(f"[audio] {where} : prénom arabe impossible après {ARABIC_NAME_ATTEMPTS} essais, lecture française")
+    logger.warning(
+        f"[audio] {where} : prénom arabe impossible après {ARABIC_NAME_ATTEMPTS} essais, lecture française"
+    )
     if language:
         return await _generate_clip_with_language(info, language)
     return await generate_single_audio_clip(info)
@@ -218,7 +224,9 @@ def _is_retryable(exc: BaseException) -> bool:
     return not (status is not None and 400 <= status < 500 and status != 429)
 
 
-def _wait_seconds(failed_attempts: int, variants: int, base: float, cap: float) -> float:
+def _wait_seconds(
+    failed_attempts: int, variants: int, base: float, cap: float
+) -> float:
     """Pause courte tant qu'il reste une écriture du texte à essayer, puis progressive."""
     if failed_attempts < variants:
         return 1.0
@@ -233,10 +241,14 @@ async def synthesize_clip_resilient(dialogue_info: Dict[str, Any]) -> Path:
     clip_path = _clip_path(dialogue_info["output_dir"], index)
 
     marker = _lexicon_marker(dialogue_info["output_dir"], index)
-    treatment = treatment_for((dialogue_info.get("voices") or {}).get(dialogue.speaker))
+    language = higgs.normalize_language(dialogue_info.get("language"))
+    french = language.startswith("fr-")
+    treatment = treatment_for(
+        (dialogue_info.get("voices") or {}).get(dialogue.speaker), language
+    )
     needs_lexicon = (
-        has_lexicon_term(dialogue.dialogue)
-        or arabic_name.has_arabic_name(dialogue.dialogue)
+        (french and has_lexicon_term(dialogue.dialogue))
+        or (french and arabic_name.has_arabic_name(dialogue.dialogue))
         or alters_clip(treatment)
     )
 
@@ -258,7 +270,10 @@ async def synthesize_clip_resilient(dialogue_info: Dict[str, Any]) -> Path:
             )
             clip_path.unlink(missing_ok=True)
 
-    variants = [respell(text, treatment) for text in tts_text_variants(dialogue.dialogue)]
+    variants = [
+        respell(text, treatment)
+        for text in tts_text_variants(dialogue.dialogue, language)
+    ]
     max_attempts = int(_env_number("DIWAN_TTS_MAX_ATTEMPTS", 8))
     wait_base = _env_number("DIWAN_TTS_WAIT_BASE", 4)
     wait_cap = _env_number("DIWAN_TTS_WAIT_MAX", 90)
@@ -271,10 +286,8 @@ async def synthesize_clip_resilient(dialogue_info: Dict[str, Any]) -> Path:
                 **dialogue_info,
                 "dialogue": Dialogue(speaker=dialogue.speaker, dialogue=text),
             }
-            if arabic_name.has_arabic_name(text):
-                path = await _generate_clip_with_arabic_name(info, treatment.language)
-            elif treatment.language:
-                path = await _generate_clip_with_language(info, treatment.language)
+            if french and arabic_name.has_arabic_name(text):
+                path = await _generate_clip_with_arabic_name(info, language)
             else:
                 path = await generate_single_audio_clip(info)
             if not _is_valid_clip(path):
@@ -323,6 +336,20 @@ async def resilient_generate_all_audio_node(
     batch_size = max(1, int(_env_number("TTS_BATCH_SIZE", 5)))
     max_failed = int(_env_number("DIWAN_TTS_MAX_FAILED_CLIPS", 5))
     voices = speaker_profile.get_voice_mapping()
+    language = higgs.normalize_language(state.get("language"))
+    settings = {"engine": "higgs", "language": language, "voices": voices}
+    settings_path = Path(output_dir) / "speech-settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if (
+        settings_path.exists()
+        and json.loads(settings_path.read_text(encoding="utf-8")) != settings
+    ):
+        raise ValueError(
+            "Les paramètres vocaux diffèrent de ceux de l'épisode à reprendre."
+        )
+    settings_path.write_text(
+        json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     default_config = speaker_profile.tts_config or {}
 
     def clip_info(index: int) -> Dict[str, Any]:
@@ -334,10 +361,9 @@ async def resilient_generate_all_audio_node(
             "tts_provider": speaker.tts_provider or speaker_profile.tts_provider,
             "tts_model": speaker.tts_model or speaker_profile.tts_model,
             "voices": voices,
+            "language": language,
             "tts_config": (
-                speaker.tts_config
-                if speaker.tts_config is not None
-                else default_config
+                speaker.tts_config if speaker.tts_config is not None else default_config
             ),
         }
 
@@ -373,7 +399,10 @@ async def resilient_generate_all_audio_node(
 
 
 async def resume_podcast_audio(
-    output_dir: Path, episode_name: str, speaker_config: str
+    output_dir: Path,
+    episode_name: str,
+    speaker_config: str,
+    language: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Reprend un épisode au stade audio : relit `transcript.json`, ne refait que les clips manquants.
 
@@ -392,6 +421,7 @@ async def resume_podcast_audio(
         "transcript": transcript,
         "output_dir": Path(output_dir),
         "episode_name": episode_name,
+        "language": higgs.normalize_language(language),
         "speaker_profile": load_speaker_config(speaker_config),
         "audio_clips": [],
     }

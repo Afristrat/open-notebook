@@ -168,6 +168,11 @@ async def generate_podcast_command(
         logger.info(f"Loaded episode profile: {episode_profile.name}")
         logger.info(f"Loaded speaker profile: {speaker_profile.name}")
 
+        if input_data.resume_episode_id:
+            original_episode = await PodcastEpisode.get(input_data.resume_episode_id)
+            episode_profile = EpisodeProfile(**original_episode.episode_profile)
+            speaker_profile = SpeakerProfile(**original_episode.speaker_profile)
+
         # 2. Validate that model registry fields are populated
         if not episode_profile.outline_llm:
             raise ValueError(
@@ -220,12 +225,17 @@ async def generate_podcast_command(
             profile["name"]: profile for profile in speaker_profiles
         }
 
+        # A resumed episode uses its snapshots even if its live profiles changed.
+        episode_profiles_dict[episode_profile.name] = episode_profile.model_dump()
+        speaker_profiles_dict[speaker_profile.name] = speaker_profile.model_dump()
+
         # Map speaker_profile record ID -> name so podcast-creator keeps
         # receiving speaker names (its EpisodeProfile.speaker_config is a
         # required non-empty name string, cross-referenced against the
         # speakers config keyed by name).
         speaker_name_by_id = {
-            str(profile["id"]): profile["name"] for profile in speaker_profiles
+            str(profile["id"]): profile["name"]
+            for profile in speaker_profiles_dict.values()
         }
 
         # 5. Inject resolved model configs into profile dicts
@@ -282,52 +292,23 @@ async def generate_podcast_command(
                 )
                 del episode_profiles_dict[ep_name]
 
-        # Resolve TTS for ALL speaker profiles (podcast-creator validates all).
-        # Remove profiles that fail resolution to prevent validation errors.
-        for sp_name in list(speaker_profiles_dict.keys()):
+        # Every profile and per-speaker override uses the configured Higgs route.
+        for sp_name in list(speaker_profiles_dict):
             sp_dict = speaker_profiles_dict[sp_name]
             if not sp_dict.get("voice_model") and sp_name != speaker_profile.name:
-                # podcast-creator requires tts_provider/tts_model on every
-                # profile in the config, so one unconfigured profile (the
-                # seeded ones ship without a voice model) would fail every
-                # generation (#1450). The selected profile never gets here
-                # without a voice model: it was validated above.
-                logger.warning(
-                    f"Speaker profile '{sp_name}' has no voice model, removing "
-                    "from config to prevent validation errors"
-                )
                 del speaker_profiles_dict[sp_name]
                 continue
-            if sp_dict.get("voice_model"):
-                try:
-                    prov, model, conf = await _resolve_model_config(
-                        str(sp_dict["voice_model"])
-                    )
-                    sp_dict["tts_provider"] = prov
-                    sp_dict["tts_model"] = model
-                    sp_dict["tts_config"] = conf
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to resolve TTS for speaker profile '{sp_name}', "
-                        f"removing from config to prevent validation errors: {e}"
-                    )
-                    del speaker_profiles_dict[sp_name]
-                    continue
-
-            # Per-speaker TTS overrides
+            sp_dict.update(
+                tts_provider=tts_provider,
+                tts_model=tts_model_name,
+                tts_config=tts_config,
+            )
             for speaker in sp_dict.get("speakers", []):
-                if speaker.get("voice_model"):
-                    try:
-                        prov, model, conf = await _resolve_model_config(
-                            str(speaker["voice_model"])
-                        )
-                        speaker["tts_provider"] = prov
-                        speaker["tts_model"] = model
-                        speaker["tts_config"] = conf
-                    except Exception as e:
-                        logger.warning(
-                            f"Failed to resolve per-speaker TTS for '{speaker.get('name')}': {e}"
-                        )
+                speaker.update(
+                    tts_provider=tts_provider,
+                    tts_model=tts_model_name,
+                    tts_config=tts_config,
+                )
 
         # 6. Generate briefing
         briefing = episode_profile.default_briefing
@@ -395,14 +376,18 @@ async def generate_podcast_command(
 
         # Insert the Arabic per-line vocalization (tachkil) node into the
         # podcast-creator graph. No-op for non-Arabic episodes. Idempotent.
-        ensure_vocalization_installed()
+        if not ensure_vocalization_installed():
+            raise RuntimeError("Le raccordement audio Higgs n'a pas pu être installé.")
 
         # 8. Generate podcast using podcast-creator
         logger.info("Starting podcast generation with podcast-creator...")
 
         if input_data.resume_episode_id:
             result = await resume_podcast_audio(
-                output_dir, episode_dir_name, speaker_profile.name
+                output_dir,
+                episode_dir_name,
+                speaker_profile.name,
+                episode_profile.language,
             )
         else:
             result = await create_podcast(

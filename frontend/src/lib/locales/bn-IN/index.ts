@@ -630,6 +630,7 @@ export const bnIN = {
     usedByCount_other: "{{count}}টি এপিসোড দ্বারা ব্যবহৃত",
     usedByCount: "{{count}}টি এপিসোড দ্বারা ব্যবহৃত",
     unused: "অব্যবহৃত",
+    regionalVoiceHint: "নির্বাচিত ভাষার আঞ্চলিক কণ্ঠের জন্য auto লিখুন, অথবা কণ্ঠের নিজস্ব উচ্চারণ রাখতে তার পরিচয় লিখুন।",
     voiceId: "ভয়েস ID",
     backstory: "পটভূমির গল্প",
     personality: "ব্যক্তিত্ব",

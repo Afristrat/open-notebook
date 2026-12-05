@@ -337,6 +337,10 @@ class TestOrphanedProfileDoesNotPoisonConfig:
         resolved: tuple = ("openai", "model-name", {})
 
         with (
+            patch(
+                "open_notebook.podcasts.higgs.resolve_higgs",
+                new=AsyncMock(return_value=("model:tts", "openai", "model-name", {})),
+            ),
             patch.object(
                 EpisodeProfile,
                 "get_by_name",
@@ -465,6 +469,10 @@ class TestUnconfiguredSpeakerProfileDoesNotPoisonConfig:
         resolved: tuple = ("openai", "model-name", {})
 
         with (
+            patch(
+                "open_notebook.podcasts.higgs.resolve_higgs",
+                new=AsyncMock(return_value=("model:tts", "openai", "model-name", {})),
+            ),
             patch.object(
                 EpisodeProfile,
                 "get_by_name",

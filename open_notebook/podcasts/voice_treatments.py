@@ -19,7 +19,7 @@ plancher de bruit au-dessus du seuil de détection).
 import asyncio
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -46,13 +46,24 @@ NO_TREATMENT = VoiceTreatment()
 VOICE_TREATMENTS: Dict[str, VoiceTreatment] = {
     "rim": VoiceTreatment(language="fr", respelling=_RIM_RESPELLING),
     "hanae": VoiceTreatment(audio_filter="volume=10.6dB"),
-    "mehdi": VoiceTreatment(audio_filter="highpass=f=80:poles=2,afftdn=nr=24:nf=-44:tn=1"),
+    "mehdi": VoiceTreatment(
+        audio_filter="highpass=f=80:poles=2,afftdn=nr=24:nf=-44:tn=1"
+    ),
     "younes": VoiceTreatment(language="fr", audio_filter="volume=6.3dB"),
 }
 
 
-def treatment_for(voice_id: Optional[str]) -> VoiceTreatment:
-    return VOICE_TREATMENTS.get((voice_id or "").lower(), NO_TREATMENT)
+def treatment_for(
+    voice_id: Optional[str], language: Optional[str] = None
+) -> VoiceTreatment:
+    treatment = VOICE_TREATMENTS.get((voice_id or "").lower(), NO_TREATMENT)
+    if language is not None:
+        return replace(
+            treatment,
+            language=None,
+            respelling=treatment.respelling if language.startswith("fr-") else (),
+        )
+    return treatment
 
 
 def alters_clip(treatment: VoiceTreatment) -> bool:
@@ -80,9 +91,24 @@ async def apply_audio_filter(path: Path, treatment: VoiceTreatment) -> None:
     temp = path.with_name(f"{path.stem}.treated.mp3")
     try:
         process = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(path),
-            "-af", treatment.audio_filter,
-            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", str(temp),
+            "ffmpeg",
+            "-hide_banner",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(path),
+            "-af",
+            treatment.audio_filter,
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+            str(temp),
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
         )

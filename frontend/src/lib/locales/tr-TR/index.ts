@@ -630,6 +630,7 @@ export const trTR = {
     usedByCount_other: "{{count}} bölüm tarafından kullanılıyor",
     usedByCount: "{{count}} bölüm tarafından kullanılıyor",
     unused: "Kullanılmıyor",
+    regionalVoiceHint: "Seçilen dilin bölgesel sesi için auto, sesin kendi aksanını korumak için bir ses kimliği girin.",
     voiceId: "Ses Kimliği",
     backstory: "Geçmiş",
     personality: "Kişilik",

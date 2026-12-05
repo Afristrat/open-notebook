@@ -630,6 +630,7 @@ export const jaJP = {
     usedByCount_other: "{{count}}個のエピソードで使用",
     usedByCount: "{{count}}個のエピソードで使用",
     unused: "未使用",
+    regionalVoiceHint: "選択した言語の地域音声を使うには auto、特定の声のアクセントを保つには音声IDを入力してください。",
     voiceId: "Voice ID",
     backstory: "バックストーリー",
     personality: "パーソナリティ",

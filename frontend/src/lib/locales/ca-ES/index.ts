@@ -630,6 +630,7 @@ export const caES = {
     usedByCount_other: "Usat per {{count}} episodis",
     usedByCount: "Usat per {{count}} episodis",
     unused: "No usat",
+    regionalVoiceHint: "Escriu auto per fer servir la veu regional de la llengua triada, o un identificador de veu per conservar-ne l’accent.",
     voiceId: "ID de veu",
     backstory: "Història de fons",
     personality: "Personalitat",

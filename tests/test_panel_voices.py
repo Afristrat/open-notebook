@@ -25,7 +25,10 @@ class TestVoiceTreatments:
         )
 
     def test_rewriting_matches_whole_words_only(self):
-        assert vt.respell("Une capitale apicole.", vt.treatment_for("rim")) == "Une capitale apicole."
+        assert (
+            vt.respell("Une capitale apicole.", vt.treatment_for("rim"))
+            == "Une capitale apicole."
+        )
 
     def test_rim_and_younes_send_french(self):
         assert vt.treatment_for("rim").language == "fr"
@@ -49,7 +52,9 @@ class TestVoiceTreatments:
 
 class TestAudioFilter:
     @pytest.mark.asyncio
-    async def test_the_clip_is_replaced_by_the_filtered_one(self, tmp_path, monkeypatch):
+    async def test_the_clip_is_replaced_by_the_filtered_one(
+        self, tmp_path, monkeypatch
+    ):
         clip = tmp_path / "0000.mp3"
         clip.write_bytes(b"avant")
         commands: List[tuple] = []
@@ -74,7 +79,9 @@ class TestAudioFilter:
         assert not (tmp_path / "0000.treated.mp3").exists()
 
     @pytest.mark.asyncio
-    async def test_a_failing_filter_raises_and_keeps_the_clip(self, tmp_path, monkeypatch):
+    async def test_a_failing_filter_raises_and_keeps_the_clip(
+        self, tmp_path, monkeypatch
+    ):
         clip = tmp_path / "0000.mp3"
         clip.write_bytes(b"avant")
 
@@ -144,7 +151,7 @@ def chain(monkeypatch):
         return path
 
     async def library_clip(info):
-        events.append(("librairie", info["dialogue"].dialogue))
+        events.append(("language", info["language"], info["dialogue"].dialogue))
         return write(info)
 
     async def language_clip(info, language):
@@ -178,14 +185,18 @@ class TestResilientChainWithTreatments:
         await ra.resilient_generate_all_audio_node(state)
 
         assert chain == [
-            ("language", "fr", "Le proxi du jour est en ligne."),
+            ("language", "fr-FR", "Le proxi du jour est en ligne."),
             ("silence",),
             ("filtre", None),
         ]
 
     @pytest.mark.asyncio
-    async def test_younes_sends_french_then_filters_after_the_silence_check(self, tmp_path, chain):
-        state = make_state(tmp_path, "Younes", "younes", "Cette réserve mérite d'être posée.")
+    async def test_younes_sends_french_then_filters_after_the_silence_check(
+        self, tmp_path, chain
+    ):
+        state = make_state(
+            tmp_path, "Younes", "younes", "Cette réserve mérite d'être posée."
+        )
 
         await ra.resilient_generate_all_audio_node(state)
 
@@ -193,33 +204,43 @@ class TestResilientChainWithTreatments:
         assert chain[-1] == ("filtre", "volume=6.3dB")
 
     @pytest.mark.asyncio
-    async def test_hanae_uses_the_library_call_without_language(self, tmp_path, chain):
-        state = make_state(tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe.")
+    async def test_hanae_uses_the_regional_language(self, tmp_path, chain):
+        state = make_state(
+            tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe."
+        )
 
         await ra.resilient_generate_all_audio_node(state)
 
-        assert [event[0] for event in chain] == ["librairie", "silence", "filtre"]
+        assert [event[0] for event in chain] == ["language", "silence", "filtre"]
         assert chain[-1] == ("filtre", "volume=10.6dB")
 
     @pytest.mark.asyncio
-    async def test_an_untreated_voice_keeps_the_previous_behaviour(self, tmp_path, chain):
-        state = make_state(tmp_path, "Khalid", "khalid", "La source indique un chiffre.")
+    async def test_an_untreated_voice_keeps_the_previous_behaviour(
+        self, tmp_path, chain
+    ):
+        state = make_state(
+            tmp_path, "Khalid", "khalid", "La source indique un chiffre."
+        )
 
         await ra.resilient_generate_all_audio_node(state)
 
-        assert [event[0] for event in chain] == ["librairie", "silence", "filtre"]
+        assert [event[0] for event in chain] == ["language", "silence", "filtre"]
         assert chain[-1] == ("filtre", None)
 
     @pytest.mark.asyncio
-    async def test_a_clip_made_before_the_treatments_is_regenerated(self, tmp_path, chain):
+    async def test_a_clip_made_before_the_treatments_is_regenerated(
+        self, tmp_path, chain
+    ):
         old = tmp_path / "clips" / "0000.mp3"
         old.parent.mkdir(parents=True)
         old.write_bytes(b"x" * 2000)
-        state = make_state(tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe.")
+        state = make_state(
+            tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe."
+        )
 
         await ra.resilient_generate_all_audio_node(state)
 
-        assert ("librairie", "Sur le terrain, la demande existe.") in chain
+        assert ("language", "fr-FR", "Sur le terrain, la demande existe.") in chain
         assert (tmp_path / "lexicon_checked" / "0000").exists()
 
     @pytest.mark.asyncio
@@ -230,7 +251,9 @@ class TestResilientChainWithTreatments:
         marker = tmp_path / "lexicon_checked" / "0000"
         marker.parent.mkdir(parents=True)
         marker.touch()
-        state = make_state(tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe.")
+        state = make_state(
+            tmp_path, "Hanae", "hanae", "Sur le terrain, la demande existe."
+        )
 
         await ra.resilient_generate_all_audio_node(state)
 
@@ -241,7 +264,9 @@ class TestPanelShare:
     NAMES = ["Rim", "Mehdi", "Hanae", "Younes"]
 
     def run(self, rim, mehdi, hanae, younes):
-        speakers = ["Rim"] * rim + ["Mehdi"] * mehdi + ["Hanae"] * hanae + ["Younes"] * younes
+        speakers = (
+            ["Rim"] * rim + ["Mehdi"] * mehdi + ["Hanae"] * hanae + ["Younes"] * younes
+        )
         return cg.check_transcript(
             ["texte"] * len(speakers),
             "texte",
@@ -259,7 +284,9 @@ class TestPanelShare:
     def test_a_guest_under_twenty_seven_percent_is_refused(self):
         report = self.run(20, 27, 27, 26)
         assert [v.kind for v in report.violations] == ["part_intervenant"]
-        assert report.violations[0].detail.startswith("Younes ne dit que 26 réplique(s) sur 100 (26%)")
+        assert report.violations[0].detail.startswith(
+            "Younes ne dit que 26 réplique(s) sur 100 (26%)"
+        )
         assert "minimum 27%" in report.violations[0].detail
 
     def test_the_host_floor_is_lowered_but_not_removed(self):

@@ -630,6 +630,7 @@ export const zhCN = {
     usedByCount_other: "被 {{count}} 个单集使用",
     usedByCount: "被 {{count}} 个单集使用",
     unused: "未使用",
+    regionalVoiceHint: "输入 auto 使用所选语言的地区语音，或输入语音标识以保留该声音原有的口音。",
     voiceId: "声音 ID",
     backstory: "背景故事",
     personality: "性格",

@@ -630,6 +630,7 @@ export const ptBR = {
     usedByCount_other: "Usado por {{count}} episódios",
     usedByCount: "Usado por {{count}} episódios",
     unused: "Não utilizado",
+    regionalVoiceHint: "Digite auto para usar a voz regional do idioma escolhido ou um identificador de voz para manter seu próprio sotaque.",
     voiceId: "ID da Voz",
     backstory: "História",
     personality: "Personalidade",

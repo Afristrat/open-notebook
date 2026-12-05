@@ -630,6 +630,7 @@ export const frFR = {
     usedByCount_other: "Utilisé par {{count}} épisodes",
     usedByCount: "Utilisé par {{count}} épisodes",
     unused: "Inutilisé",
+    regionalVoiceHint: "Saisissez auto pour la voix régionale de la langue choisie, ou un identifiant de voix pour conserver son accent.",
     voiceId: "ID de la voix",
     backstory: "Histoire (Backstory)",
     personality: "Personnalité",

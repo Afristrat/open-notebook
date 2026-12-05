@@ -106,7 +106,7 @@ class TestReferenceClips:
         def never(*args, **kwargs):
             raise AssertionError("aucun appel réseau attendu")
 
-        monkeypatch.setattr(an.httpx, "AsyncClient", never)
+        monkeypatch.setattr(an, "request_audio", never)
         out = tmp_path / "name.wav"
         await an.fetch_name_clip("rim", out)
         reference = an.reference_clip("rim")
@@ -119,20 +119,14 @@ class TestReferenceClips:
     ):
         calls = []
 
-        class Boom:
-            def __init__(self, *args, **kwargs):
-                calls.append("client")
+        async def boom(text, voice, language):
+            calls.append((text, voice, language))
+            raise RuntimeError("HTTP 500")
 
-            async def __aenter__(self):
-                raise RuntimeError("HTTP 500")
-
-            async def __aexit__(self, *args):
-                return False
-
-        monkeypatch.setattr(an.httpx, "AsyncClient", Boom)
+        monkeypatch.setattr(an, "request_audio", boom)
         with pytest.raises(RuntimeError, match="HTTP 500"):
             await an.fetch_name_clip("khalid", tmp_path / "name.wav")
-        assert calls == ["client"]
+        assert calls == [(an.CARRIER, "khalid", "ar")]
 
 
 class TestCut:
@@ -308,7 +302,7 @@ class TestClipWithArabicName:
 
         assert chain.events[0] == ("nom", "mehdi")
         assert chain.events[1][0] == "speak" and "qu'en penses-tu" in chain.events[1][1]
-        assert chain.events[1][2] is None
+        assert chain.events[1][2] == "fr-FR"
         assert ("assemble", [".wav", ".mp3"]) in chain.events
         assert [e[0] for e in chain.events].count("librairie") == 0
 
@@ -320,7 +314,7 @@ class TestClipWithArabicName:
 
         await ra.synthesize_clip_resilient(info)
 
-        assert ("speak", "Merci ...", "fr") in chain.events
+        assert ("speak", "Merci ...", "fr-FR") in chain.events
         assert ("nom", "rim") in chain.events
 
     @pytest.mark.asyncio
@@ -413,8 +407,8 @@ class TestClipWithArabicName:
 
         await ra.synthesize_clip_resilient(info)
 
-        assert ("speak", ", qu'en penses-tu de ce chiffre ?", None) in chain.events
-        assert ("speak", "qu'en penses-tu de ce chiffre ?", None) in chain.events
+        assert ("speak", ", qu'en penses-tu de ce chiffre ?", "fr-FR") in chain.events
+        assert ("speak", "qu'en penses-tu de ce chiffre ?", "fr-FR") in chain.events
         assert ("assemble", [".wav", ".mp3"]) in chain.events
         assert [e[0] for e in chain.events].count("librairie") == 0
 

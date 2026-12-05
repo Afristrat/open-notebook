@@ -1,42 +1,38 @@
 """Le prénom « Hanaa » dit en arabe, assemblé à la réplique française.
 
-Demande d'Amine (03/10/2026) : aucune graphie latine ne rend la prononciation arabe de هناء. Le moteur de
-voix la rend bien quand il dit « معنا هناء » en arabe (point d'entrée `/tts`, langue `ar`, sans diacritiques :
-l'API OpenAI du moteur refuse tout texte arabe, HTTP 500, et `/tts` avec diacritiques aussi). Le mot « معنا »
-(« avec nous ») ne doit pas s'entendre : on coupe le clip au creux d'énergie entre les deux mots, validé à
-l'écoute par Amine (essai 2 de Rim, puis les cinq voix du panel), puis on assemble :
-partie française, prénom arabe, partie française, dans la voix de celui qui parle.
+Les clips de référence validés sont prioritaires. Si une voix n'en possède pas,
+le transport Higgs commun génère « معنا هناء » en arabe standard, avec la même
+authentification que les autres clips. Le mot porteur « معنا » est coupé au creux
+d'énergie entre les deux mots avant l'assemblage avec les fragments français.
 """
 
 import array
 import asyncio
-import os
 import re
 import shutil
 import wave
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-import httpx
 from loguru import logger
 
+from open_notebook.podcasts.higgs import request_audio
 from open_notebook.podcasts.tts_text import normalize_for_tts
 
 NAME = re.compile(r"\bHanaa\b", re.IGNORECASE)
 CARRIER = "معنا هناء"
-DEFAULT_URL = "http://192.168.100.20:7861/tts"
-TIMEOUT_SECONDS = 120
 SAMPLE_RATE = 44100
 FRAME = SAMPLE_RATE // 100
-LOW_SHARE, HIGH_SHARE = 0.30, 0.60  # fenêtre du creux, en part de la durée parlée du clip
+LOW_SHARE, HIGH_SHARE = (
+    0.30,
+    0.60,
+)  # fenêtre du creux, en part de la durée parlée du clip
 VOICED_FLOOR = 0.06  # une trame est parlée au-dessus de 6 % du pic
 FADE_IN_SECONDS = 0.008
 GAP_SECONDS = 0.04
-MIN_FRAGMENT_CHARS = 7  # en dessous, le moteur répond HTTP 500 (voir tts_text.MIN_SENTENCE_CHARS)
-
-
-def tts_url() -> str:
-    return os.getenv("DIWAN_ARABIC_TTS_URL") or DEFAULT_URL
+MIN_FRAGMENT_CHARS = (
+    7  # en dessous, le moteur répond HTTP 500 (voir tts_text.MIN_SENTENCE_CHARS)
+)
 
 
 def has_arabic_name(text: str) -> bool:
@@ -118,8 +114,13 @@ def write_wav(path: Path, data: array.array) -> None:
 
 async def _ffmpeg(*args: str) -> None:
     process = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-y", "-loglevel", "error", *args,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        *args,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
     )
     _, stderr = await process.communicate()
     if process.returncode != 0:
@@ -139,19 +140,15 @@ def reference_clip(voice: str) -> Optional[Path]:
 async def fetch_name_clip(voice: str, output_wav: Path) -> None:
     """Le prénom seul, dans la voix demandée, prêt à être assemblé (WAV mono 44,1 kHz).
 
-    Le clip de référence de la voix prime ; sans lui, le prénom est généré par `/tts` (prononciation variable
+    Le clip de référence de la voix prime ; sans lui, le prénom est généré par le transport Higgs commun (prononciation variable
     d'une génération à l'autre : durée de 0,31 à 0,57 s mesurée le 04/10)."""
     reference = reference_clip(voice)
     if reference is not None:
         shutil.copyfile(reference, output_wav)
         return
-    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-        response = await client.post(
-            tts_url(), json={"text": CARRIER, "voice": voice, "language": "ar", "tachkil": False}
-        )
-        response.raise_for_status()
+    content = await request_audio(CARRIER, voice, "ar")
     raw = output_wav.with_suffix(".raw.wav")
-    raw.write_bytes(response.content)
+    raw.write_bytes(content)
     await _ffmpeg("-i", str(raw), "-ar", str(SAMPLE_RATE), "-ac", "1", str(output_wav))
     write_wav(output_wav, cut_after_carrier(read_wav(output_wav)))
     raw.unlink(missing_ok=True)

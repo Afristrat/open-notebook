@@ -630,6 +630,7 @@ export const esES = {
     usedByCount_other: "Usado por {{count}} episodios",
     usedByCount: "Usado por {{count}} episodios",
     unused: "Sin usar",
+    regionalVoiceHint: "Escribe auto para usar la voz regional del idioma elegido, o un identificador de voz para conservar su acento.",
     voiceId: "ID de voz",
     backstory: "Historia",
     personality: "Personalidad",

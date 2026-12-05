@@ -630,6 +630,7 @@ export const plPL = {
     usedByCount_other: "Używany przez {{count}} odcinków",
     usedByCount: "Używany przez {{count}} odcinków",
     unused: "Nieużywany",
+    regionalVoiceHint: "Wpisz auto, aby użyć głosu regionalnego wybranego języka, lub identyfikator głosu, aby zachować jego akcent.",
     voiceId: "Identyfikator głosu",
     backstory: "Tło",
     personality: "Osobowość",

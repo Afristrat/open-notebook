@@ -633,6 +633,7 @@ export const deDE = {
     usedByCount_other: "Von {{count}} Episoden verwendet",
     usedByCount: "Von {{count}} Episoden verwendet",
     unused: "Nicht verwendet",
+    regionalVoiceHint: "Mit auto wird die regionale Stimme der gewählten Sprache verwendet. Eine Stimmen-ID behält deren eigenen Akzent bei.",
     voiceId: "Stimmen-ID",
     backstory: "Hintergrundgeschichte",
     personality: "Persönlichkeit",

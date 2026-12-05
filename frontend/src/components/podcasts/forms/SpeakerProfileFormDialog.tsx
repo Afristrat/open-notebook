@@ -58,7 +58,7 @@ interface SpeakerProfileFormDialogProps {
 
 const EMPTY_SPEAKER = {
   name: '',
-  voice_id: '',
+  voice_id: 'auto',
   backstory: '',
   personality: '',
   voice_model: null as string | null,
@@ -273,9 +273,10 @@ export function SpeakerProfileFormDialog({
                     <Input
                       id={`speaker-voice-${index}`}
                       {...register(`speakers.${index}.voice_id` as const)}
-                      placeholder="voice_123"
+                      placeholder="auto"
                       autoComplete="off"
                     />
+                    <p className="text-xs text-muted-foreground">{t('podcasts.regionalVoiceHint')}</p>
                     {errors.speakers?.[index]?.voice_id ? (
                       <p className="text-xs text-destructive">
                         {errors.speakers[index]?.voice_id?.message}

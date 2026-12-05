@@ -630,6 +630,7 @@ export const itIT = {
     usedByCount_other: "Usato da {{count}} episodi",
     usedByCount: "Usato da {{count}} episodi",
     unused: "Non utilizzato",
+    regionalVoiceHint: "Inserisci auto per la voce regionale della lingua scelta, oppure un identificativo vocale per mantenerne l’accento.",
     voiceId: "ID Voce",
     backstory: "Background",
     personality: "Personalità",

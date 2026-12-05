@@ -27,10 +27,7 @@ _ABBREVIATIONS = frozenset(
 
 
 def _is_too_short(sentence: str) -> bool:
-    return (
-        len(sentence) < MIN_SENTENCE_CHARS
-        and sentence.lower() not in _ABBREVIATIONS
-    )
+    return len(sentence) < MIN_SENTENCE_CHARS and sentence.lower() not in _ABBREVIATIONS
 
 
 def _soften(sentence: str) -> str:
@@ -123,8 +120,10 @@ def has_lexicon_term(text: str) -> bool:
     return apply_lexicon(text) != text
 
 
-def tts_text_variants(text: str) -> List[str]:
+def tts_text_variants(text: str, language: str = "fr-FR") -> List[str]:
     """Textes à essayer, dans l'ordre, pour une même réplique (sans doublon)."""
+    if not language.startswith("fr-"):
+        return [text] if text.strip() else []
     text = apply_lexicon(text)
     normalized = normalize_for_tts(text)
     variants: List[str] = []
