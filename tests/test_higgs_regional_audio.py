@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,34 @@ def test_regional_codes_keep_the_region_and_legacy_standard_arabic(raw, expected
 def test_darija_is_not_enabled():
     with pytest.raises(ValueError):
         higgs.normalize_language("ar-MA")
+
+
+def test_episode_locale_survives_the_english_name_and_keeps_the_region():
+    token = higgs.use_episode_locale("en-GB")
+    try:
+        # Le graphe de podcast-creator ne transporte plus que « English ».
+        assert higgs.episode_locale("English") == "en-GB"
+    finally:
+        higgs.reset_episode_locale(token)
+    # Sans contexte, un nom anglais reste refusé : pas de repli silencieux qui
+    # ramènerait en-GB vers en-US.
+    with pytest.raises(ValueError):
+        higgs.episode_locale("English")
+
+
+@pytest.mark.asyncio
+async def test_episode_locale_reaches_a_child_task():
+    """Le nœud audio tourne dans une tâche du graphe : le contexte la traverse."""
+    token = higgs.use_episode_locale("fr-CA")
+    try:
+        seen = await asyncio.create_task(_read_locale())
+    finally:
+        higgs.reset_episode_locale(token)
+    assert seen == "fr-CA"
+
+
+async def _read_locale() -> str:
+    return higgs.episode_locale("French")
 
 
 @pytest.mark.parametrize(
@@ -167,3 +196,43 @@ async def test_language_and_voice_are_persisted_and_cannot_change_during_resume(
     }
     with pytest.raises(ValueError, match="paramètres vocaux"):
         await audio.resilient_generate_all_audio_node({**state, "language": "en-US"})
+
+
+@pytest.mark.asyncio
+async def test_audio_node_uses_the_episode_locale_not_the_english_name(
+    tmp_path, monkeypatch
+):
+    """Régression du 05/12 : l'état du graphe porte « English », le moteur veut en-GB."""
+    seen = []
+
+    async def generate(info):
+        seen.append(info)
+        path = Path(info["output_dir"]) / "clips/0000.mp3"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"x" * 2000)
+        return path
+
+    speaker = SimpleNamespace(tts_provider=None, tts_model=None, tts_config=None)
+    profile = SimpleNamespace(
+        tts_provider="openai_compatible",
+        tts_model="higgs",
+        tts_config={},
+        get_voice_mapping=lambda: {"Host": "auto"},
+        get_speaker_by_name=lambda _: speaker,
+    )
+    state = {
+        "transcript": [Dialogue(speaker="Host", dialogue="Good morning.")],
+        "output_dir": tmp_path,
+        "speaker_profile": profile,
+        "language": "English",
+    }
+    monkeypatch.setattr(audio, "generate_single_audio_clip", generate)
+    monkeypatch.setattr(audio, "_longest_silence", AsyncMock(return_value=0))
+    token = higgs.use_episode_locale("en-GB")
+    try:
+        await audio.resilient_generate_all_audio_node(state)
+    finally:
+        higgs.reset_episode_locale(token)
+    assert seen[0]["language"] == "en-GB"
+    settings = json.loads((tmp_path / "speech-settings.json").read_text())
+    assert settings["language"] == "en-GB"

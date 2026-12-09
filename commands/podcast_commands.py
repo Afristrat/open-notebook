@@ -8,6 +8,7 @@ from surreal_commands import CommandInput, CommandOutput, command
 
 from open_notebook.config import PODCASTS_FOLDER
 from open_notebook.database.repository import ensure_record_id, repo_query
+from open_notebook.podcasts import higgs
 from open_notebook.podcasts.audio_paths import to_relative_audio_path
 from open_notebook.podcasts.models import (
     EpisodeProfile,
@@ -374,22 +375,29 @@ async def generate_podcast_command(
         # 8. Generate podcast using podcast-creator
         logger.info("Starting podcast generation with podcast-creator...")
 
-        if input_data.resume_episode_id:
-            result = await resume_podcast_audio(
-                output_dir,
-                episode_dir_name,
-                speaker_profile.name,
-                episode_profile.language,
-            )
-        else:
-            result = await create_podcast(
-                content=input_data.content,
-                briefing=briefing,
-                episode_name=episode_dir_name,
-                output_dir=str(output_dir),
-                speaker_config=speaker_profile.name,
-                episode_profile=episode_profile.name,
-            )
+        # Le graphe de podcast-creator ne transporte que le nom anglais de la
+        # langue (« French »), qui perd la région. La variante de l'épisode est
+        # donc portée par le contexte, hors de l'état, jusqu'au nœud audio.
+        locale_token = higgs.use_episode_locale(episode_profile.language)
+        try:
+            if input_data.resume_episode_id:
+                result = await resume_podcast_audio(
+                    output_dir,
+                    episode_dir_name,
+                    speaker_profile.name,
+                    episode_profile.language,
+                )
+            else:
+                result = await create_podcast(
+                    content=input_data.content,
+                    briefing=briefing,
+                    episode_name=episode_dir_name,
+                    output_dir=str(output_dir),
+                    speaker_config=speaker_profile.name,
+                    episode_profile=episode_profile.name,
+                )
+        finally:
+            higgs.reset_episode_locale(locale_token)
 
         # podcast-creator reports audio-combination failures IN-BAND: on
         # ffmpeg/clip errors combine_audio_files() returns an "ERROR: ..."

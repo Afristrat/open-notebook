@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Podcast generation no longer stops at the voice step.** Every generation started from the interface failed right after the transcript with *Langue vocale indisponible*, because podcast-creator puts the English name of the language (`French`) in the graph state while the speech engine needs the regional code (`fr-FR`). The episode's locale now travels outside the graph state, so the audio step receives the exact variant and keeps its region (`en-GB` stays `en-GB`). Daily Saqr episodes were only getting through thanks to their automatic retry.
+
 ## [1.16.0] - 2026-11-29
 
 ### Added

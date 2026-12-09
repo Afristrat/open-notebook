@@ -1,6 +1,7 @@
 """Shared Higgs transport and locale contract for every Diwan audio path."""
 
 import asyncio
+import contextvars
 from pathlib import Path
 from typing import Any
 
@@ -29,9 +30,39 @@ def normalize_language(value: str | None) -> str:
     normalized = _ALIASES.get(key) or {code.lower(): code for code in LOCALES}.get(key)
     if normalized is None:
         raise ValueError(
-            "Langue vocale indisponible. Choisissez une variante proposée par Higgs."
+            "Langue de l'épisode non reconnue "
+            f"({value!r}). Choisissez une variante proposée par Higgs."
         )
     return normalized
+
+
+# podcast-creator traduit le code de l'épisode en nom anglais dans l'état du
+# graphe (« fr-FR » devient « French »), parce que les prompts en ont besoin.
+# Le moteur vocal, lui, exige le code régional : le nom anglais perd la région
+# (« en-GB » et « en-US » donnent tous deux « English »). La variante de
+# l'épisode voyage donc hors de l'état, dans le contexte de la tâche.
+_EPISODE_LOCALE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "diwan_episode_locale", default=None
+)
+
+
+def use_episode_locale(locale: str | None) -> contextvars.Token:
+    """Fixe la variante régionale de l'épisode pour la durée d'une génération."""
+    return _EPISODE_LOCALE.set(normalize_language(locale))
+
+
+def reset_episode_locale(token: contextvars.Token) -> None:
+    """Rend le contexte à son état précédent (aucune fuite d'un épisode à l'autre)."""
+    _EPISODE_LOCALE.reset(token)
+
+
+def episode_locale(value: str | None) -> str:
+    """Variante de l'épisode : le contexte d'abord, l'état du graphe en secours.
+
+    Le secours sert aux reprises, qui transmettent déjà le code régional.
+    """
+    locale = _EPISODE_LOCALE.get()
+    return locale if locale else normalize_language(value)
 
 
 def explicit_voice(value: str | None) -> str | None:

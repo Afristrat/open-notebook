@@ -336,7 +336,7 @@ async def resilient_generate_all_audio_node(
     batch_size = max(1, int(_env_number("TTS_BATCH_SIZE", 5)))
     max_failed = int(_env_number("DIWAN_TTS_MAX_FAILED_CLIPS", 5))
     voices = speaker_profile.get_voice_mapping()
-    language = higgs.normalize_language(state.get("language"))
+    language = higgs.episode_locale(state.get("language"))
     settings = {"engine": "higgs", "language": language, "voices": voices}
     settings_path = Path(output_dir) / "speech-settings.json"
     settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -421,7 +421,7 @@ async def resume_podcast_audio(
         "transcript": transcript,
         "output_dir": Path(output_dir),
         "episode_name": episode_name,
-        "language": higgs.normalize_language(language),
+        "language": higgs.episode_locale(language),
         "speaker_profile": load_speaker_config(speaker_config),
         "audio_clips": [],
     }
